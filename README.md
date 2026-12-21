@@ -1,20 +1,35 @@
 # Rockchip CV API
 
-**Run computer vision on RK3576 and RK3588. Build your app with HTTP.**
+**Run computer vision on RK3572, RK3576, and RK3588 over HTTP.**
 
 Start a Docker container on your Rockchip board and send an image to
 `POST /api/predict`. Each image includes the model, RKNN userspace runtime,
-and a C++ engine that uses the NPU for inference and RGA for preprocessing.
+and a C++ engine that uses the board’s NPU for inference.
 Your app can call it from any machine with an HTTP client.
 
 [Quick start](#quick-start) · [Models](#models) · [API](#api) · [Video](#video) · [Build and publish](#build-and-publish)
 
 ## Quick start
 
-You need an **RK3576 or RK3588 board** running ARM64 Linux with Docker and
-working NPU, RGA, and MPP drivers supplied by the board OS.
+You need an ARM64 Rockchip board running Linux with Docker. For **RK3572**,
+start YOLO26 detection with the RKNN3 1.1.0 image. Use `yolo26s` in the image
+path for the small model.
 
-**1. Start YOLO26 object detection on the board**
+```sh
+docker run -d --name cv-api --restart unless-stopped \
+  --device=/dev/rknpu3 --device=/dev/dma_heap -p 8000:8000 \
+  -v /proc/device-tree/compatible:/proc/device-tree/compatible:ro \
+  ghcr.io/hanzo-huang/rockchip-cv-api/yolo26n:rk3572-int8
+```
+
+The RK3572 images accept JPEG and PNG uploads and frames from uploaded
+videos. They use OpenCV for letterboxing and class-wise NMS after NPU
+inference. The continuous sources in [Video](#video) use the RK3576/RK3588
+backend.
+
+For **RK3576 or RK3588**, the board OS supplies the NPU, RGA, and MPP drivers.
+
+**Start YOLO26 on RK3576 or RK3588**
 
 ```sh
 CHIP=rk3588  # Use rk3576 on an RK3576 board.
@@ -30,7 +45,7 @@ Pick a model and tag from the [model catalog](#models),
 or [build the same image locally](#build-locally). Use a different container
 name and host port, such as `-p 8001:8000`, to serve a second model.
 
-**2. Check the model and send an image**
+**Check the model and send an image**
 
 Run this on the board or replace `localhost` with the board's IP address.
 
@@ -106,11 +121,15 @@ if metadata["model"]["task"] == "detection":
 
 ## Models
 
-**YOLO26** supports sizes `n`, `s`, and `m` in `int8` and `fp16` on both
+**RK3572** supports YOLO26n and YOLO26s object detection in INT8, with
+tags `yolo26n:rk3572-int8` and `yolo26s:rk3572-int8`. The build pairs each
+RKNN3 graph with its matching weight file and verifies both checksums.
+
+On **RK3576 and RK3588**, YOLO26 supports sizes `n`, `s`, and `m` in `int8` and `fp16` on both
 boards. Start with `n` for the smallest model. Each tag serves one model,
 and Docker can reuse common runtime layers across images from the same build.
 
-The catalog includes these RKNN Toolkit 2.3.2 builds for both boards in
+The catalog includes these RKNN Toolkit 2.3.2 builds for RK3576 and RK3588 in
 `int8` and `fp16`.
 
 | Family | Sizes or variants | Tasks |
@@ -293,7 +312,7 @@ publishing to GHCR. Use the matching board to verify NPU inference.
 | --- | --- |
 | Pull request | Build and check model images |
 | Push to `main` | Build and publish every model tag |
-| Manual run | Publish one catalog ID, or every model if the input is empty |
+| Manual run | Publish one catalog ID, all models for a selected chip, or the full catalog |
 | Application release | Publish model tags and versioned tags, and attach offline Docker archives |
 
 For an offline install, download a matching archive from a published release
