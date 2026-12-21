@@ -102,9 +102,13 @@ def prepare(spec, output):
         model = staged / "model.rknn"
         download(spec["url"], model, spec["sha256"])
         package = {key: value for key, value in spec.items()
-                   if key not in ("url", "metadata_url", "text_embeddings_url")}
+                   if key not in ("url", "metadata_url", "text_embeddings_url", "weights_url")}
         package.update({"schema_version": 1, "file": "model.rknn"})
         prepare_remote_metadata(spec, staged, package)
+        if "weights_url" in spec:
+            weights = staged / "model.weight"
+            download(spec["weights_url"], weights, spec["weights_sha256"])
+            package["weights"] = weights.name
         if "text_embeddings_url" in spec:
             embeddings = staged / "text_embeddings.npy"
             download(spec["text_embeddings_url"], embeddings, spec["text_embeddings_sha256"])
@@ -121,13 +125,15 @@ def main():
     parser.add_argument("command", choices=("validate", "list", "matrix", "prepare"))
     parser.add_argument("--model", help="Catalog model ID; omit for the complete CI matrix")
     parser.add_argument("--output", type=Path, default=ROOT / ".model-package")
+    parser.add_argument("--chip", choices=("rk3572", "rk3576", "rk3588"))
     args = parser.parse_args()
     models = load_catalog(ROOT / "models", ROOT)
     images = image_references(models)
     selected = [spec for spec in models
-                if not args.model or args.model in (spec["id"], *spec.get("id_aliases", []))]
+                if (not args.model or args.model in (spec["id"], *spec.get("id_aliases", [])))
+                and (not args.chip or args.chip == spec["chip"])]
     if not selected:
-        raise ValueError(f"Unknown model ID: {args.model}")
+        raise ValueError(f"No model matches ID {args.model!r} and chip {args.chip!r}")
     if args.command == "matrix":
         matrix = []
         for spec in selected:

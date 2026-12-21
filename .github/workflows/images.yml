@@ -9,9 +9,14 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: Catalog ID (empty builds every model)
+        description: Catalog ID (empty builds all models for the selected chip)
         required: false
         type: string
+      chip:
+        description: Limit the build to one chip
+        type: choice
+        options: ['', rk3572, rk3576, rk3588]
+        default: ''
 
 permissions:
   contents: read
@@ -32,16 +37,18 @@ jobs:
       - id: catalog
         env:
           MODEL_ID: ${{ inputs.model }}
+          CHIP: ${{ inputs.chip }}
         run: |
           python3 tools/models.py validate
           args=()
-          if [ -n "$MODEL_ID" ]; then args=(--model "$MODEL_ID"); fi
+          if [ -n "$MODEL_ID" ]; then args+=(--model "$MODEL_ID"); fi
+          if [ -n "$CHIP" ]; then args+=(--chip "$CHIP"); fi
           matrix=$(python3 tools/models.py matrix "${args[@]}")
           python3 -c '
           import json, sys
           models = json.load(sys.stdin)["include"]
           groups = []
-          for chip in ("rk3576", "rk3588"):
+          for chip in ("rk3572", "rk3576", "rk3588"):
               group = [model for model in models if model["tag"].startswith(chip + "-")]
               if group:
                   groups.append({"chip": chip, "models": json.dumps({"include": group})})

@@ -12,6 +12,8 @@ RUN bash /tmp/setup-sdk.sh
 WORKDIR /source
 COPY CMakeLists.txt ./
 COPY native ./native
+COPY tools/setup-rknn3.sh /tmp/setup-rknn3.sh
+RUN bash /tmp/setup-rknn3.sh native/rknn3/detector.cpp
 RUN cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/rkapi \
     && cmake --build /build --parallel 4 && cmake --install /build
 
@@ -20,7 +22,7 @@ ARG UBUNTU_MIRROR=http://ports.ubuntu.com/ubuntu-ports
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     OPENCV_IO_MAX_IMAGE_PIXELS=67108864 \
-    LD_LIBRARY_PATH=/opt/rockchip/rga/lib:/opt/rockchip/rknn/lib:/opt/rockchip/mpp/lib \
+    LD_LIBRARY_PATH=/opt/rockchip/rga/lib:/opt/rockchip/rknn/lib:/opt/rockchip/mpp/lib:/opt/rockchip/rknn3 \
     PATH=/opt/venv/bin:$PATH
 RUN sed -i "s|http://ports.ubuntu.com/ubuntu-ports/|${UBUNTU_MIRROR}/|g" /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get update && apt-get install -y --no-install-recommends \
@@ -36,6 +38,7 @@ COPY --from=build /opt/rockchip/mpp/lib/librockchip_mpp.so.0 /opt/rockchip/mpp/l
 RUN ln -s librockchip_mpp.so.0 /opt/rockchip/mpp/lib/librockchip_mpp.so.1 \
     && ln -s librockchip_mpp.so.1 /opt/rockchip/mpp/lib/librockchip_mpp.so
 COPY --from=build /opt/rkapi /opt/rkapi
+COPY --from=build /opt/rockchip/rknn3 /opt/rockchip/rknn3
 COPY rkapi /opt/rkapi/rkapi
 WORKDIR /opt/rkapi
 ENV RK_PACKAGE=/opt/model/package.json

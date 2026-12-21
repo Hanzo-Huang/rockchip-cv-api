@@ -30,10 +30,19 @@ def validate_spec(spec):
     for key in ("id", "family", "chip", "task", "backend", "tag"):
         if not isinstance(spec.get(key), str) or not IDENTIFIER.fullmatch(spec[key]):
             raise ValueError(f"Invalid model {key}: {spec.get(key)!r}")
-    if spec["chip"] not in ("rk3576", "rk3588"):
+    if spec["chip"] not in ("rk3572", "rk3576", "rk3588"):
         raise ValueError(f"Unsupported chip: {spec['chip']}")
     if not re.fullmatch(r"[0-9a-f]{64}", spec.get("sha256", "")):
         raise ValueError(f"{spec['id']}: a SHA-256 checksum is required")
+    if spec["chip"] == "rk3572":
+        expected = {"family": "yolo26", "task": "detection", "backend": "rknn3",
+                    "precision": "int8", "rknn3_version": "1.1.0", "classes": 80}
+        if any(spec.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"{spec['id']}: unsupported RK3572 model contract")
+        if not re.fullmatch(r"[0-9a-f]{64}", spec.get("weights_sha256", "")):
+            raise ValueError(f"{spec['id']}: a companion weights checksum is required")
+    elif spec["backend"] == "rknn3":
+        raise ValueError(f"{spec['id']}: the RKNN3 backend requires RK3572")
     if not isinstance(spec.get("nms", True), bool):
         raise ValueError(f"{spec['id']}: nms must be a boolean")
     if "runtime_preprocess" in spec and (spec["task"] != "depth" or spec["runtime_preprocess"] != "stretch"):
@@ -68,12 +77,17 @@ def load_catalog(directory, root):
             raise ValueError("Model IDs and image tags must be unique")
         ids.update(model_ids)
         tags.update(model_tags)
-        for key in ("url", "metadata_url"):
+        keys = ("url", "metadata_url")
+        host, revision = "huggingface.co", HF_REVISION
+        if spec["backend"] == "rknn3":
+            keys += ("weights_url",)
+            host, revision = "raw.githubusercontent.com", RAW_GITHUB_REVISION
+        for key in keys:
             value = spec.get(key)
             url = urlsplit(value if isinstance(value, str) else "")
-            if (url.scheme != "https" or url.netloc != "huggingface.co" or
-                    not HF_REVISION.fullmatch(url.path) or url.query or url.fragment):
-                raise ValueError(f"{spec['id']}: {key} must pin a Hugging Face commit")
+            if (url.scheme != "https" or url.netloc != host or
+                    not revision.fullmatch(url.path) or url.query or url.fragment):
+                raise ValueError(f"{spec['id']}: {key} must pin a {host} commit")
         if not re.fullmatch(r"[0-9a-f]{64}", spec.get("metadata_sha256", "")):
             raise ValueError(f"{spec['id']}: metadata SHA-256 is required")
         if "text_embeddings_url" in spec:
@@ -96,7 +110,7 @@ def load_package(path):
     if spec.get("schema_version") != 1:
         raise ValueError("Unsupported model package schema")
     validate_spec(spec)
-    for key in ("file", "labels", "metadata", "text_embeddings"):
+    for key in ("file", "labels", "metadata", "text_embeddings", "weights"):
         if spec.get(key):
             resolved = checked_path(path.parent, spec[key])
             if not resolved.is_file():
@@ -104,6 +118,10 @@ def load_package(path):
             spec[key] = str(resolved)
     if not spec.get("file") or sha256(spec["file"]) != spec["sha256"]:
         raise ValueError("Packaged model checksum mismatch")
+    if spec["backend"] == "rknn3" and (
+        not spec.get("weights") or sha256(spec["weights"]) != spec["weights_sha256"]
+    ):
+        raise ValueError("Packaged RKNN3 weights checksum mismatch")
     embeddings = spec.get("text_embeddings")
     if embeddings and sha256(embeddings) != spec.get("text_embeddings_sha256"):
         raise ValueError("Packaged text embeddings checksum mismatch")
